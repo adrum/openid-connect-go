@@ -29,6 +29,7 @@ type app struct {
 //
 //	GET /auth/{provider}/redirect, /auth/{provider}/callback   oidc's login, which
 //	    puts the user's ID in the session and regenerates it as auth.Login does
+//	GET /social/{provider}/redirect, /social/{provider}/callback   social login
 //	GET /me   the session's user, or 401
 func newApp(t *testing.T, provider *oidctest.Provider, configure func(cfg *oidc.Config), with ...laraveltest.Option) *app {
 	t.Helper()
@@ -79,6 +80,17 @@ func newApp(t *testing.T, provider *oidctest.Provider, configure func(cfg *oidc.
 					"claims":         login.Claims,
 					"sid":            login.SID,
 				})
+			})
+			route.Get("/social/{provider}/redirect", func(r *web.Request) *web.Response {
+				return social.Redirect(r, social.Provider(r.PathValue("provider")))
+			})
+			route.Get("/social/{provider}/callback", func(r *web.Request) *web.Response {
+				profile, err := social.User(r, social.Provider(r.PathValue("provider")))
+				if err != nil {
+					return web.Fail(err)
+				}
+
+				return web.JSON(map[string]any{"id": profile.ID, "email": profile.Email, "email_verified": profile.EmailVerified, "raw": profile.Raw})
 			})
 			route.Get("/me", func(r *web.Request) *web.Response {
 				user, ok := r.Session().Value[string]("user")

@@ -29,6 +29,11 @@
 //		// Find or create the user by profile.Provider and profile.ID, then
 //		// sign them in with auth.Login.
 //	})
+//
+// Each provider with a client ID is also added to social login, so
+// social.Redirect, social.User, and social.Fake work for it too. That path
+// reads the profile from the user info endpoint and doesn't check an ID
+// token, since social login doesn't hand one to its providers.
 package oidc
 
 import (
@@ -36,6 +41,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	laravel "go.laravel.com"
@@ -46,12 +52,23 @@ import (
 // OpenIDConnect is the package. [New] returns it.
 type OpenIDConnect struct {
 	configure []func(cfg *Config)
+
+	// booted keeps what Register's discovery found at each issuer, since
+	// Laravel may call Register more than once and each call must register
+	// the same social providers without asking the issuer again.
+	mu     sync.Mutex
+	booted map[string]bootDiscovery
+}
+
+type bootDiscovery struct {
+	metadata *Metadata
+	err      error
 }
 
 // New returns the package. Each configure function changes the settings
 // read from the environment.
 func New(configure ...func(cfg *Config)) *OpenIDConnect {
-	return &OpenIDConnect{configure: configure}
+	return &OpenIDConnect{configure: configure, booted: map[string]bootDiscovery{}}
 }
 
 // From returns the OpenID Connect providers that ctx's application
@@ -60,8 +77,9 @@ func From(ctx context.Context) *Issuers {
 	return laravel.ServicesOf[*Issuers](ctx)
 }
 
-// Register installs the package: its providers, and a tick named
-// oidc:discover that refreshes discovery.
+// Register installs the package: its providers, a social login provider for
+// each that has a client ID, and a tick named oidc:discover that refreshes
+// discovery.
 func (o *OpenIDConnect) Register(app *laravel.Registrar) error {
 	cfg, err := configFromEnv(app.Env())
 	if err != nil {
@@ -81,6 +99,10 @@ func (o *OpenIDConnect) Register(app *laravel.Registrar) error {
 	}
 	app.Services(issuers)
 
+	for _, issuer := range issuers.All() {
+		o.addSocialProvider(app, issuer)
+	}
+
 	if len(issuers.issuers) > 0 {
 		app.Ticks(laravel.Tick{
 			Name:        "oidc:discover",
@@ -94,6 +116,60 @@ func (o *OpenIDConnect) Register(app *laravel.Registrar) error {
 	return nil
 }
 
+// addSocialProvider adds issuer to social login, from a discovery made now,
+// so social.Redirect and social.User accept it. Social login's providers
+// have fixed endpoints, so a provider that can't be discovered at startup
+// is left out of social login, with a warning, until the application
+// restarts; this package's own login still discovers it when it's used.
+func (o *OpenIDConnect) addSocialProvider(app *laravel.Registrar, issuer *Issuer) {
+	provider := issuer.config
+	if provider.SkipSocialProvider || provider.ClientID == "" {
+		return
+	}
+
+	o.mu.Lock()
+	found, ok := o.booted[provider.Issuer]
+	if !ok {
+		ctx, cancel := context.WithTimeout(context.Background(), issuer.pkg.DiscoveryTimeout)
+		found.metadata, found.err = issuer.Discover(ctx)
+		cancel()
+		o.booted[provider.Issuer] = found
+	}
+	o.mu.Unlock()
+
+	switch {
+	case found.err != nil:
+		slog.Warn("oidc: the provider isn't in social login, because it couldn't be discovered at startup; oidc.Redirect and oidc.User still work", "provider", issuer.name, "error", found.err)
+
+		return
+	case found.metadata.UserInfoEndpoint == "":
+		slog.Warn("oidc: the provider isn't in social login, because it has no user info endpoint; use oidc.Redirect and oidc.User", "provider", issuer.name)
+
+		return
+	}
+	issuer.seed(found.metadata)
+
+	app.SocialProvider(issuer.name, social.OAuth2{
+		AuthorizeURL: found.metadata.AuthorizationEndpoint,
+		TokenURL:     found.metadata.TokenEndpoint,
+		Scopes:       provider.scopes(),
+		ClientID:     provider.ClientID,
+		ClientSecret: provider.ClientSecret,
+		RedirectURI:  provider.RedirectURI,
+		User:         social.UserInfo(found.metadata.UserInfoEndpoint),
+	})
+}
+
+// seed keeps metadata discovered before the application started, unless the
+// issuer has a newer document.
+func (i *Issuer) seed(metadata *Metadata) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.metadata == nil {
+		i.metadata, i.discoveredAt = metadata, time.Now()
+	}
+}
+
 // defaults fills in the settings an application left at their zero value.
 func (c *Config) defaults() {
 	if c.Providers == nil {
@@ -101,6 +177,9 @@ func (c *Config) defaults() {
 	}
 	if c.DiscoveryTTL <= 0 {
 		c.DiscoveryTTL = time.Hour
+	}
+	if c.DiscoveryTimeout <= 0 {
+		c.DiscoveryTimeout = 10 * time.Second
 	}
 	c.Leeway = max(c.Leeway, 0)
 	c.KeysRefetchInterval = max(c.KeysRefetchInterval, 0)

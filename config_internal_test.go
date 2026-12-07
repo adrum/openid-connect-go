@@ -22,6 +22,7 @@ func TestProvidersReadTheirSettingsFromVariablesNamedAfterThem(t *testing.T) {
 		"ACME_ID_TOKEN_AUTH_METHOD": "client_secret_post",
 		"OKTA_ISSUER":               "https://example.okta.com",
 		"OKTA_USER_INFO":            "false",
+		"OKTA_SOCIAL_PROVIDER":      "false",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -30,13 +31,13 @@ func TestProvidersReadTheirSettingsFromVariablesNamedAfterThem(t *testing.T) {
 	acme := cfg.Providers["acme-id"]
 	if acme.Issuer != "https://id.example.com" || acme.ClientID != "acme-client" || acme.ClientSecret != "acme-secret" ||
 		acme.RedirectURI != "/login/acme" || acme.TokenAuthMethod != "client_secret_post" ||
-		acme.SkipUserInfo {
+		acme.SkipUserInfo || acme.SkipSocialProvider {
 		t.Fatalf("acme-id is %+v", acme)
 	}
 	if got := acme.scopes(); !slices.Equal(got, []string{"openid", "email", "profile", "roles", "groups"}) {
 		t.Fatalf("acme-id's scopes are %v", got)
 	}
-	if okta := cfg.Providers["okta"]; !okta.SkipUserInfo {
+	if okta := cfg.Providers["okta"]; !okta.SkipUserInfo || !okta.SkipSocialProvider {
 		t.Fatalf("okta is %+v", okta)
 	}
 	if cfg.Leeway != 30*time.Second || cfg.DiscoveryTTL != time.Hour || cfg.KeysRefetchInterval != 30*time.Second {
@@ -77,7 +78,7 @@ func TestInvalidSettingsStopTheApplication(t *testing.T) {
 func TestZeroSettingsGetDefaults(t *testing.T) {
 	cfg := Config{Leeway: -time.Second}
 	cfg.defaults()
-	if cfg.Providers == nil || cfg.DiscoveryTTL != time.Hour || cfg.Leeway != 0 {
+	if cfg.Providers == nil || cfg.DiscoveryTTL != time.Hour || cfg.DiscoveryTimeout != 10*time.Second || cfg.Leeway != 0 {
 		t.Fatalf("the settings are %+v", cfg)
 	}
 }

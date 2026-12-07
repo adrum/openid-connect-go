@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/laraveltest"
+
 	oidc "github.com/adrum/openid-connect-go"
 	"github.com/adrum/openid-connect-go/oidctest"
 )
@@ -72,6 +74,8 @@ func TestADiscoveryDocumentForAnotherIssuerIsRefused(t *testing.T) {
 	app := newApp(t, provider, nil)
 
 	assertProviderError(t, app.Get("/auth/acme/redirect"), `names the issuer "https://evil.example.com"`)
+	// Since it couldn't be discovered at startup, social login doesn't know it.
+	app.Get("/social/acme/redirect").AssertNotFound()
 }
 
 func TestADiscoveryDocumentWithoutEndpointsIsRefused(t *testing.T) {
@@ -88,6 +92,7 @@ func TestAnUnreachableIssuerFails(t *testing.T) {
 		acme := cfg.Providers["acme"]
 		acme.Issuer = "http://127.0.0.1:1"
 		cfg.Providers["acme"] = acme
+		cfg.DiscoveryTimeout = time.Second
 	})
 
 	assertProviderError(t, app.Get("/auth/acme/redirect"), "couldn't read the discovery document")
@@ -151,4 +156,13 @@ func TestMovedKeysAreFetchedFromTheirNewURL(t *testing.T) {
 	provider.ChangeDiscovery(func(d map[string]any) { d["jwks_uri"] = provider.URL("/jwks?v=2") })
 	provider.RotateKeys()
 	app.login().AssertOK()
+}
+
+func TestStartupDiscoveryIsSkippedWithoutSocialLogin(t *testing.T) {
+	provider := oidctest.New(t)
+	newApp(t, provider, nil, laraveltest.Env(map[string]string{"ACME_SOCIAL_PROVIDER": "false"}))
+
+	if n := provider.Requests(discoveryPath); n != 0 {
+		t.Fatalf("startup fetched the discovery document %d times", n)
+	}
 }

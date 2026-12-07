@@ -45,6 +45,9 @@ type Config struct {
 	// changed. Providers rotate their keys, but a burst of forged tokens with
 	// made-up key IDs shouldn't make every request fetch them.
 	KeysRefetchInterval time.Duration
+	// DiscoveryTimeout bounds the discovery that Register runs for each
+	// provider it adds to social login, 10 seconds unless changed.
+	DiscoveryTimeout time.Duration
 
 	// HTTPClient sends the requests to the providers. When nil, a client
 	// with a 15-second timeout is used.
@@ -84,6 +87,10 @@ type ProviderConfig struct {
 	// that publish none. {PROVIDER}_PUBLIC_KEY sets it; "\n" may be written
 	// out.
 	PublicKey string
+	// SkipSocialProvider leaves the provider out of social login, so
+	// social.Redirect and social.User don't know it and Register doesn't
+	// discover it at startup. {PROVIDER}_SOCIAL_PROVIDER=false sets it.
+	SkipSocialProvider bool
 }
 
 // scopes returns the scopes every login asks for, the defaults first.
@@ -109,6 +116,7 @@ func configFromEnv(env *config.Env) (Config, error) {
 		Leeway:              time.Duration(env.Int("OIDC_LEEWAY", 60)) * time.Second,
 		DiscoveryTTL:        time.Hour,
 		KeysRefetchInterval: 30 * time.Second,
+		DiscoveryTimeout:    10 * time.Second,
 	}
 
 	for _, name := range splitList(env.String("OIDC_PROVIDERS", "")) {
@@ -121,14 +129,15 @@ func configFromEnv(env *config.Env) (Config, error) {
 			return cfg, fmt.Errorf("set %s_ISSUER to log in with the %s OpenID Connect provider, or remove it from OIDC_PROVIDERS", prefix, name)
 		}
 		cfg.Providers[social.Provider(name)] = ProviderConfig{
-			Issuer:          issuer,
-			ClientID:        env.String(prefix+"_CLIENT_ID", ""),
-			ClientSecret:    env.String(prefix+"_CLIENT_SECRET", ""),
-			RedirectURI:     env.String(prefix+"_REDIRECT_URI", ""),
-			Scopes:          splitList(env.String(prefix+"_SCOPES", "")),
-			SkipUserInfo:    !env.Bool(prefix+"_USER_INFO", true),
-			TokenAuthMethod: env.String(prefix+"_TOKEN_AUTH_METHOD", ""),
-			PublicKey:       env.String(prefix+"_PUBLIC_KEY", ""),
+			Issuer:             issuer,
+			ClientID:           env.String(prefix+"_CLIENT_ID", ""),
+			ClientSecret:       env.String(prefix+"_CLIENT_SECRET", ""),
+			RedirectURI:        env.String(prefix+"_REDIRECT_URI", ""),
+			Scopes:             splitList(env.String(prefix+"_SCOPES", "")),
+			SkipUserInfo:       !env.Bool(prefix+"_USER_INFO", true),
+			TokenAuthMethod:    env.String(prefix+"_TOKEN_AUTH_METHOD", ""),
+			PublicKey:          env.String(prefix+"_PUBLIC_KEY", ""),
+			SkipSocialProvider: !env.Bool(prefix+"_SOCIAL_PROVIDER", true),
 		}
 	}
 
