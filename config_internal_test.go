@@ -41,7 +41,7 @@ func TestProvidersReadTheirSettingsFromVariablesNamedAfterThem(t *testing.T) {
 	if okta := cfg.Providers["okta"]; !okta.SkipUserInfo || !okta.SkipSocialProvider {
 		t.Fatalf("okta is %+v", okta)
 	}
-	if cfg.Leeway != 30*time.Second || cfg.DiscoveryTTL != time.Hour || cfg.KeysRefetchInterval != 30*time.Second {
+	if cfg.Leeway != 30*time.Second || cfg.DiscoveryTTL != time.Hour || cfg.KeysRefetchInterval != 30*time.Second || cfg.LogoutTokenMaxAge != 10*time.Minute {
 		t.Fatalf("the settings are %+v", cfg)
 	}
 }
@@ -79,7 +79,7 @@ func TestInvalidSettingsStopTheApplication(t *testing.T) {
 func TestZeroSettingsGetDefaults(t *testing.T) {
 	cfg := Config{Leeway: -time.Second}
 	cfg.defaults()
-	if cfg.Providers == nil || cfg.DiscoveryTTL != time.Hour || cfg.DiscoveryTimeout != 10*time.Second || cfg.Leeway != 0 {
+	if cfg.Providers == nil || cfg.DiscoveryTTL != time.Hour || cfg.DiscoveryTimeout != 10*time.Second || cfg.LogoutTokenMaxAge != 10*time.Minute || cfg.Leeway != 0 {
 		t.Fatalf("the settings are %+v", cfg)
 	}
 }

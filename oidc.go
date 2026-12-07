@@ -1,5 +1,6 @@
 // Package oidc is an OpenID Connect client (relying party) for Laravel for
-// Go's social login: discovery, verified ID tokens, and RP-initiated logout.
+// Go's social login: discovery, verified ID tokens, RP-initiated logout, and
+// back-channel logout.
 //
 // Name your providers in OIDC_PROVIDERS, and give each its issuer and client
 // in variables named after it:
@@ -35,7 +36,10 @@
 // reads the profile from the user info endpoint and doesn't check an ID
 // token, since social login doesn't hand one to its providers.
 //
-// [Logout] sends the browser to the provider's end session endpoint.
+// [Logout] sends the browser to the provider's end session endpoint, and the
+// package's POST /auth/{provider}/backchannel-logout route ends the local
+// sessions of a user who logged out at the provider, then dispatches
+// [BackchannelLogout].
 package oidc
 
 import (
@@ -43,11 +47,16 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/auth/social"
+	"go.laravel.com/config"
+	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
+	"go.laravel.com/session"
 	"go.laravel.com/web"
 )
 
@@ -80,8 +89,10 @@ func From(ctx context.Context) *Issuers {
 }
 
 // Register installs the package: its providers, a social login provider for
-// each that has a client ID, and a tick named oidc:discover that refreshes
-// discovery.
+// each that has a client ID, the [TrackSessions] middleware in the web group,
+// a tick named oidc:discover that refreshes discovery, and the route
+//
+//	POST /auth/{provider}/backchannel-logout   bare, named oidc.backchannel-logout
 func (o *OpenIDConnect) Register(app *laravel.Registrar) error {
 	cfg, err := configFromEnv(app.Env())
 	if err != nil {
@@ -105,6 +116,17 @@ func (o *OpenIDConnect) Register(app *laravel.Registrar) error {
 		o.addSocialProvider(app, issuer)
 	}
 
+	app.Middleware(func(m *laravel.Middleware) {
+		store := cfg.SessionStore
+		if store == nil {
+			store = startSessionStore(m)
+		}
+		issuers.sessions.set(store)
+		m.Web.Append(TrackSessions{})
+	})
+	app.Bare(func(route *routing.Router, _ *config.Config) {
+		route.Post("/auth/{provider}/backchannel-logout", issuers.backchannelLogout).Name("oidc.backchannel-logout")
+	})
 	if len(issuers.issuers) > 0 {
 		app.Ticks(laravel.Tick{
 			Name:        "oidc:discover",
@@ -172,6 +194,21 @@ func (i *Issuer) seed(metadata *Metadata) {
 	}
 }
 
+// startSessionStore returns the store of the StartSession middleware in m,
+// or nil for cookie sessions.
+func startSessionStore(m *laravel.Middleware) session.Store {
+	for _, mw := range slices.Concat(m.Global, m.Web) {
+		switch mw := mw.(type) {
+		case middleware.StartSession:
+			return mw.Store
+		case *middleware.StartSession:
+			return mw.Store
+		}
+	}
+
+	return nil
+}
+
 // defaults fills in the settings an application left at their zero value.
 func (c *Config) defaults() {
 	if c.Providers == nil {
@@ -182,6 +219,9 @@ func (c *Config) defaults() {
 	}
 	if c.DiscoveryTimeout <= 0 {
 		c.DiscoveryTimeout = 10 * time.Second
+	}
+	if c.LogoutTokenMaxAge <= 0 {
+		c.LogoutTokenMaxAge = 10 * time.Minute
 	}
 	c.Leeway = max(c.Leeway, 0)
 	c.KeysRefetchInterval = max(c.KeysRefetchInterval, 0)

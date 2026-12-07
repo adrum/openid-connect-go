@@ -1,9 +1,11 @@
 package oidc_test
 
 import (
+	"context"
 	"maps"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	laravel "go.laravel.com"
@@ -22,6 +24,27 @@ import (
 type app struct {
 	*laraveltest.Client
 	provider *oidctest.Provider
+	// logouts are the BackchannelLogout events dispatched.
+	logouts *events
+}
+
+type events struct {
+	mu   sync.Mutex
+	all  []oidc.BackchannelLogout
+	fail error
+}
+
+func (e *events) list() []oidc.BackchannelLogout {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return append([]oidc.BackchannelLogout(nil), e.all...)
+}
+
+func (e *events) failWith(err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.fail = err
 }
 
 // newApp builds a host application whose provider acme is provider. Its
@@ -41,9 +64,17 @@ func newApp(t *testing.T, provider *oidctest.Provider, configure func(cfg *oidc.
 	}
 	env := map[string]string{"SESSION_DRIVER": "memory"}
 	maps.Copy(env, provider.Env("acme"))
+	logouts := &events{}
 
 	client := laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{oidc.New(changes...)},
+		Listeners: []laravel.Listener{laravel.Listen(func(_ context.Context, logout oidc.BackchannelLogout) error {
+			logouts.mu.Lock()
+			defer logouts.mu.Unlock()
+			logouts.all = append(logouts.all, logout)
+
+			return logouts.fail
+		})},
 		Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
 			route.Get("/auth/{provider}/redirect", func(r *web.Request) *web.Response {
 				options := oidc.Options{}
@@ -115,7 +146,7 @@ func newApp(t *testing.T, provider *oidctest.Provider, configure func(cfg *oidc.
 		}},
 	}, append([]laraveltest.Option{laraveltest.Env(env)}, with...)...)
 
-	return &app{Client: client, provider: provider}
+	return &app{Client: client, provider: provider, logouts: logouts}
 }
 
 // login logs in through the package's routes and returns the callback's

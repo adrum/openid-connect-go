@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth/social"
+	"go.laravel.com/session"
 )
 
 // maxResponse bounds what a provider's response may hold.
@@ -41,8 +42,29 @@ type Metadata struct {
 // Issuers are the OpenID Connect providers the application installed, by
 // name. [From] returns them.
 type Issuers struct {
-	config  Config
-	issuers map[social.Provider]*Issuer
+	config   Config
+	issuers  map[social.Provider]*Issuer
+	sessions sessionStore
+}
+
+// sessionStore is where back-channel logout destroys sessions, found once
+// the application's middleware is known.
+type sessionStore struct {
+	mu    sync.RWMutex
+	store session.Store
+}
+
+func (s *sessionStore) get() session.Store {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.store
+}
+
+func (s *sessionStore) set(store session.Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.store = store
 }
 
 // Get returns the provider named name, or false when no OpenID Connect

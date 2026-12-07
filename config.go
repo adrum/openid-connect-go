@@ -10,6 +10,7 @@ import (
 
 	"go.laravel.com/auth/social"
 	"go.laravel.com/config"
+	"go.laravel.com/session"
 )
 
 // DefaultScopes are what every login asks for, which return the standard
@@ -45,6 +46,11 @@ type Config struct {
 	// changed. Providers rotate their keys, but a burst of forged tokens with
 	// made-up key IDs shouldn't make every request fetch them.
 	KeysRefetchInterval time.Duration
+	// LogoutTokenMaxAge is how old a back-channel logout token may be, by its
+	// iat, ten minutes unless changed. A token's jti is remembered at least
+	// this long (plus twice the leeway), so a token can't be replayed once
+	// its jti is forgotten.
+	LogoutTokenMaxAge time.Duration
 	// DiscoveryTimeout bounds the discovery that Register runs for each
 	// provider it adds to social login, 10 seconds unless changed.
 	DiscoveryTimeout time.Duration
@@ -52,6 +58,11 @@ type Config struct {
 	// HTTPClient sends the requests to the providers. When nil, a client
 	// with a 15-second timeout is used.
 	HTTPClient *http.Client
+	// SessionStore is where back-channel logout destroys sessions. When nil,
+	// it's the store of the StartSession middleware in the web group when
+	// the package registers, which is SESSION_DRIVER's. Set it when the
+	// application replaces StartSession with one of its own.
+	SessionStore session.Store
 }
 
 // ProviderConfig is one OpenID Connect provider.
@@ -121,6 +132,7 @@ func configFromEnv(env *config.Env) (Config, error) {
 		Leeway:              time.Duration(env.Int("OIDC_LEEWAY", 60)) * time.Second,
 		DiscoveryTTL:        time.Hour,
 		KeysRefetchInterval: 30 * time.Second,
+		LogoutTokenMaxAge:   10 * time.Minute,
 		DiscoveryTimeout:    10 * time.Second,
 	}
 
