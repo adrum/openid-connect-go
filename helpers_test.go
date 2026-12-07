@@ -31,6 +31,7 @@ type app struct {
 //	    puts the user's ID in the session and regenerates it as auth.Login does
 //	GET /social/{provider}/redirect, /social/{provider}/callback   social login
 //	GET /me   the session's user, or 401
+//	GET /logout/{provider}   oidc.Logout, then the session ends
 func newApp(t *testing.T, provider *oidctest.Provider, configure func(cfg *oidc.Config), with ...laraveltest.Option) *app {
 	t.Helper()
 
@@ -99,6 +100,17 @@ func newApp(t *testing.T, provider *oidctest.Provider, configure func(cfg *oidc.
 				}
 
 				return web.Text(user)
+			})
+			route.Get("/logout/{provider}", func(r *web.Request) *web.Response {
+				query := r.URL.Query()
+				res := oidc.LogoutWith(r, social.Provider(r.PathValue("provider")), oidc.LogoutOptions{
+					ReturnTo:    query.Get("return_to"),
+					State:       query.Get("state"),
+					IDTokenHint: query.Get("hint"),
+				})
+				r.Session().Invalidate()
+
+				return res
 			})
 		}},
 	}, append([]laraveltest.Option{laraveltest.Env(env)}, with...)...)

@@ -1,5 +1,5 @@
 // Package oidc is an OpenID Connect client (relying party) for Laravel for
-// Go's social login: discovery and verified ID tokens.
+// Go's social login: discovery, verified ID tokens, and RP-initiated logout.
 //
 // Name your providers in OIDC_PROVIDERS, and give each its issuer and client
 // in variables named after it:
@@ -34,6 +34,8 @@
 // social.Redirect, social.User, and social.Fake work for it too. That path
 // reads the profile from the user info endpoint and doesn't check an ID
 // token, since social login doesn't hand one to its providers.
+//
+// [Logout] sends the browser to the provider's end session endpoint.
 package oidc
 
 import (

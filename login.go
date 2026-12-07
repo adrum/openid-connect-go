@@ -155,13 +155,15 @@ func callbackURL(r *web.Request, provider social.Provider, configured string) st
 type Login struct {
 	// Profile is the user, as [User] returns it.
 	Profile *social.Profile
-	// IDToken is the ID token as the provider issued it, a signed JWT.
+	// IDToken is the ID token as the provider issued it, a signed JWT. Send
+	// it back as the id_token_hint of a [LogoutWith] that runs in another
+	// session than the login's, such as from a queued job.
 	IDToken string
 	// Claims are the ID token's claims alone, all verified, while
 	// Profile.Raw also holds the user info endpoint's.
 	Claims map[string]any
-	// SID is the provider's session ID, the ID token's sid claim. It's empty
-	// when the provider sends none.
+	// SID is the provider's session ID, the ID token's sid claim, which a
+	// back-channel logout names. It's empty when the provider sends none.
 	SID string
 }
 
@@ -239,8 +241,17 @@ func Callback(r *web.Request, provider social.Provider) (*Login, error) {
 	now := date.Now(r)
 	profile := profileOf(all)
 	profile.Provider, profile.Token = provider, issued.token(now)
+	login := &Login{Profile: profile, IDToken: issued.IDToken, Claims: claims, SID: text(claims, "sid")}
 
-	return &Login{Profile: profile, IDToken: issued.IDToken, Claims: claims, SID: text(claims, "sid")}, nil
+	r.Session().Put(loginKey, sessionLogin{
+		Provider: provider,
+		Subject:  profile.ID,
+		SID:      login.SID,
+		IDToken:  login.IDToken,
+		At:       now.Unix(),
+	})
+
+	return login, nil
 }
 
 // callback checks the callback's state against the session's pending login,

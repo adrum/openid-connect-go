@@ -12,17 +12,18 @@ import (
 
 func TestProvidersReadTheirSettingsFromVariablesNamedAfterThem(t *testing.T) {
 	cfg, err := configFromEnv(config.NewEnv(map[string]string{
-		"OIDC_PROVIDERS":            "acme-id, okta",
-		"OIDC_LEEWAY":               "30",
-		"ACME_ID_ISSUER":            "https://id.example.com",
-		"ACME_ID_CLIENT_ID":         "acme-client",
-		"ACME_ID_CLIENT_SECRET":     "acme-secret",
-		"ACME_ID_REDIRECT_URI":      "/login/acme",
-		"ACME_ID_SCOPES":            "roles, openid groups",
-		"ACME_ID_TOKEN_AUTH_METHOD": "client_secret_post",
-		"OKTA_ISSUER":               "https://example.okta.com",
-		"OKTA_USER_INFO":            "false",
-		"OKTA_SOCIAL_PROVIDER":      "false",
+		"OIDC_PROVIDERS":                   "acme-id, okta",
+		"OIDC_LEEWAY":                      "30",
+		"ACME_ID_ISSUER":                   "https://id.example.com",
+		"ACME_ID_CLIENT_ID":                "acme-client",
+		"ACME_ID_CLIENT_SECRET":            "acme-secret",
+		"ACME_ID_REDIRECT_URI":             "/login/acme",
+		"ACME_ID_SCOPES":                   "roles, openid groups",
+		"ACME_ID_POST_LOGOUT_REDIRECT_URI": "/goodbye",
+		"ACME_ID_TOKEN_AUTH_METHOD":        "client_secret_post",
+		"OKTA_ISSUER":                      "https://example.okta.com",
+		"OKTA_USER_INFO":                   "false",
+		"OKTA_SOCIAL_PROVIDER":             "false",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +31,7 @@ func TestProvidersReadTheirSettingsFromVariablesNamedAfterThem(t *testing.T) {
 
 	acme := cfg.Providers["acme-id"]
 	if acme.Issuer != "https://id.example.com" || acme.ClientID != "acme-client" || acme.ClientSecret != "acme-secret" ||
-		acme.RedirectURI != "/login/acme" || acme.TokenAuthMethod != "client_secret_post" ||
+		acme.RedirectURI != "/login/acme" || acme.PostLogoutRedirectURI != "/goodbye" || acme.TokenAuthMethod != "client_secret_post" ||
 		acme.SkipUserInfo || acme.SkipSocialProvider {
 		t.Fatalf("acme-id is %+v", acme)
 	}

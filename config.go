@@ -77,6 +77,11 @@ type ProviderConfig struct {
 	// SkipUserInfo leaves out the user info endpoint, so the profile holds
 	// only the ID token's claims. {PROVIDER}_USER_INFO=false sets it.
 	SkipUserInfo bool
+	// PostLogoutRedirectURI is where the provider sends the browser after
+	// [Logout], unless the logout names another place. A path resolves
+	// against APP_URL, and the URL must be registered with the provider.
+	// {PROVIDER}_POST_LOGOUT_REDIRECT_URI sets it.
+	PostLogoutRedirectURI string
 	// TokenAuthMethod is how the client authenticates at the token
 	// endpoint: client_secret_basic or client_secret_post. When empty, the
 	// first of those the provider advertises is used, preferring basic.
@@ -129,15 +134,16 @@ func configFromEnv(env *config.Env) (Config, error) {
 			return cfg, fmt.Errorf("set %s_ISSUER to log in with the %s OpenID Connect provider, or remove it from OIDC_PROVIDERS", prefix, name)
 		}
 		cfg.Providers[social.Provider(name)] = ProviderConfig{
-			Issuer:             issuer,
-			ClientID:           env.String(prefix+"_CLIENT_ID", ""),
-			ClientSecret:       env.String(prefix+"_CLIENT_SECRET", ""),
-			RedirectURI:        env.String(prefix+"_REDIRECT_URI", ""),
-			Scopes:             splitList(env.String(prefix+"_SCOPES", "")),
-			SkipUserInfo:       !env.Bool(prefix+"_USER_INFO", true),
-			TokenAuthMethod:    env.String(prefix+"_TOKEN_AUTH_METHOD", ""),
-			PublicKey:          env.String(prefix+"_PUBLIC_KEY", ""),
-			SkipSocialProvider: !env.Bool(prefix+"_SOCIAL_PROVIDER", true),
+			Issuer:                issuer,
+			ClientID:              env.String(prefix+"_CLIENT_ID", ""),
+			ClientSecret:          env.String(prefix+"_CLIENT_SECRET", ""),
+			RedirectURI:           env.String(prefix+"_REDIRECT_URI", ""),
+			Scopes:                splitList(env.String(prefix+"_SCOPES", "")),
+			SkipUserInfo:          !env.Bool(prefix+"_USER_INFO", true),
+			PostLogoutRedirectURI: env.String(prefix+"_POST_LOGOUT_REDIRECT_URI", ""),
+			TokenAuthMethod:       env.String(prefix+"_TOKEN_AUTH_METHOD", ""),
+			PublicKey:             env.String(prefix+"_PUBLIC_KEY", ""),
+			SkipSocialProvider:    !env.Bool(prefix+"_SOCIAL_PROVIDER", true),
 		}
 	}
 
